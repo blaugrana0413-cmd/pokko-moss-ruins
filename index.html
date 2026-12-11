@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ポッコと苔の古都</title>
+<meta name="theme-color" content="#16241a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ポッコ">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <span>木の実 <b id="hFruit">0/0</b></span>
+    <span>スコップ <b id="hDig">0</b></span>
+    <span id="hLife"></span>
+    <button id="btnRetry" type="button">やり直し</button>
+  </div>
+  <div id="stage">
+    <canvas id="game"></canvas>
+    <div id="overlay"></div>
+  </div>
+  <div id="pad">
+    <div class="dpad">
+      <div data-k="up left"></div><button data-k="up">▲</button><div data-k="up right"></div>
+      <button data-k="left">◀</button><div class="mid"></div><button data-k="right">▶</button>
+      <div data-k="down left"></div><button data-k="down">▼</button><div data-k="down right"></div>
+    </div>
+    <div class="ab">
+      <button data-k="dig" class="b">掘る</button>
+      <button data-k="jump" class="a">ジャンプ</button>
+    </div>
+  </div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>

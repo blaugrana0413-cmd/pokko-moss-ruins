@@ -1,5 +1,5 @@
 // ネットにつながっていれば新しい版を取りに行き、つながらないときは前に保存した版で遊べるようにする
-const CACHE = 'pokko-v1';
+const CACHE = 'pokko-v2';
 const FILES = ['./', 'index.html', 'style.css', 'game.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

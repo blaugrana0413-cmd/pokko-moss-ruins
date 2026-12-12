@@ -190,6 +190,73 @@ const sfx = {
   clear() { [659, 784, 988, 784, 1175, 1319].forEach((f, i) => tone(f, .16, 'square', .05, 0, i * .12)); },
 };
 
+// ---------- BGM（オリジナル曲「苔の回廊」。A のマイナー・ペンタトニック、132 BPM、8 小節で一巡） ----------
+const MEL = [
+  69, 0, 72, 74, 76, 0, 74, 72,   74, 0, 0, 72, 69, 0, 67, 0,
+  69, 0, 72, 74, 76, 79, 81, 0,   79, 76, 74, 0, 76, 0, 0, 0,
+  81, 0, 79, 76, 74, 0, 76, 79,   76, 0, 74, 72, 69, 0, 0, 0,
+  72, 74, 76, 0, 74, 72, 69, 67,  69, 0, 0, 0, 0, 0, 0, 0,
+];
+const BASS_ROOT = [45, 43, 41, 40, 45, 41, 43, 45];
+const BASS_PAT = [0, null, 12, null, 0, null, 7, null];
+const STEP_SEC = 60 / 132 / 2;
+let bgmOn = localStorage.getItem('pokkoBgm') !== 'off';
+let bgmGain = null, bgmTimer = null, bgmStep = 0, bgmNext = 0, noiseBuf = null;
+const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+function bnote(m, t, dur, type, vol) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = mf(m);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+  o.connect(g); g.connect(bgmGain); o.start(t); o.stop(t + dur + 0.02);
+}
+function hat(t, vol) {
+  if (!noiseBuf) {
+    noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.05), ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = 6000;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.04);
+  s.connect(f); f.connect(g); g.connect(bgmGain); s.start(t);
+}
+function bgmTick() {
+  while (bgmNext < ac.currentTime + 0.25) {
+    const i = bgmStep % MEL.length, bar = i >> 3, b = i & 7, t = bgmNext;
+    const m = MEL[i];
+    if (m) {
+      let rest = 0; while (rest < 3 && MEL[(i + 1 + rest) % MEL.length] === 0) rest++;
+      bnote(m, t, STEP_SEC * (1 + rest) * 0.9, 'square', 0.035);
+    }
+    const bp = BASS_PAT[b];
+    if (bp !== null) bnote(BASS_ROOT[bar] + bp, t, STEP_SEC * 0.9, 'triangle', 0.09);
+    hat(t, b % 2 ? 0.025 : 0.012);
+    bgmNext += STEP_SEC; bgmStep++;
+  }
+}
+function bgmStart() {
+  if (!ac || !bgmOn || bgmTimer) return;
+  bgmGain = ac.createGain(); bgmGain.gain.value = 1; bgmGain.connect(ac.destination);
+  bgmStep = 0; bgmNext = ac.currentTime + 0.1;
+  bgmTick(); bgmTimer = setInterval(bgmTick, 50);
+}
+function bgmStop() {
+  if (bgmTimer) { clearInterval(bgmTimer); bgmTimer = null; }
+  if (bgmGain && ac) {
+    const t = ac.currentTime; bgmGain.gain.setValueAtTime(1, t); bgmGain.gain.linearRampToValueAtTime(0.0001, t + 0.15);
+    bgmGain = null;
+  }
+}
+const btnBgm = document.getElementById('btnBgm');
+function showBgmBtn() { btnBgm.textContent = bgmOn ? '♪ ON' : '♪ OFF'; btnBgm.classList.toggle('off', !bgmOn); }
+btnBgm.addEventListener('click', () => {
+  audio(); bgmOn = !bgmOn; localStorage.setItem('pokkoBgm', bgmOn ? 'on' : 'off'); showBgmBtn();
+  if (bgmOn && state === 'play') bgmStart(); else bgmStop();
+});
+document.addEventListener('visibilitychange', () => {
+  if (!ac) return;
+  if (document.hidden) ac.suspend(); else ac.resume();
+});
+
 // ---------- 入力（画面のボタンとキーボード） ----------
 const KEYS = ['left', 'right', 'up', 'down', 'jump', 'dig'];
 const touchK = {}, kbK = {}, held = {}, pressed = {};
@@ -374,13 +441,13 @@ function step() {
     }
     for (const t of turtles) if (overlap(p, t, 2)) { state = 'dead'; timer = 80; sfx.die(); break; }
     if (state === 'play' && exitOpen() && overlap(p, tileBox(exitPos.c, exitPos.r, 4))) {
-      state = 'clear'; clearTime = frameNo - startTime; sfx.clear(); showOverlay();
+      state = 'clear'; clearTime = frameNo - startTime; bgmStop(); sfx.clear(); showOverlay();
     }
   } else if (state === 'dead') {
     if (--timer <= 0) {
       lives--;
       if (lives > 0) { loadStage(stageNo); state = 'play'; }
-      else { state = 'over'; showOverlay(); }
+      else { state = 'over'; bgmStop(); showOverlay(); }
       updateHud();
     }
   }
@@ -455,7 +522,7 @@ function hideOverlay() { ov.classList.remove('show'); ov.innerHTML = ''; }
 function tapOverlay() {
   audio();
   if (state === 'title' || state === 'clear' || state === 'over') {
-    lives = 3; loadStage(stageNo); state = 'play'; hideOverlay();
+    lives = 3; loadStage(stageNo); state = 'play'; hideOverlay(); bgmStart();
     say(STAGES[stageNo].name);
   }
 }
@@ -474,6 +541,7 @@ function updateHud() {
 // ---------- はじめ ----------
 loadStage(0);
 showOverlay();
+showBgmBtn();
 fit(); setTimeout(fit, 100);
 let last = performance.now(), acc = 0;
 function frame(now) {
@@ -486,5 +554,5 @@ requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // テスト用（ブラウザの検証から触る）
-window.__game = { run(n) { for (let i = 0; i < n; i++) step(); draw(); }, get state() { return state; }, get player() { return player; }, get digs() { return digs; }, fruits: () => fruits, turtles: () => turtles, held, pressed, syncHeld, kbK, tile: (c, r) => tile(c, r) };
+window.__game = { run(n) { for (let i = 0; i < n; i++) step(); draw(); }, get state() { return state; }, get player() { return player; }, get digs() { return digs; }, get bgm() { return { on: bgmOn, playing: !!bgmTimer, step: bgmStep }; }, fruits: () => fruits, turtles: () => turtles, held, pressed, syncHeld, kbK, tile: (c, r) => tile(c, r) };
 })();

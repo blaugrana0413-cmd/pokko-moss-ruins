@@ -23,6 +23,22 @@ const STAGES = [
     '#P.....H*.%.*.#',
     '###############',
   ]},
+  // V 種（植えると上へつたが伸び、はしごになる）
+  { name: '第2の間　つたの縦穴', map: [
+    '###############',
+    '#.............#',
+    '#*....T....*..#',
+    '####.#####%####',
+    '#.............#',
+    '#..V.......*..#',
+    '###%####H######',
+    '#.......H.....#',
+    '#E%.*...H..T..#',
+    '####%#######H##',
+    '#...........H.#',
+    '#P...S....*.H*#',
+    '###############',
+  ]},
 ];
 
 // ---------- 画面 ----------
@@ -107,6 +123,18 @@ const SHOVEL = sprite([
   '.oso........',
   '..o.........',
 ], { h: '#a0703a', s: '#c8ccd0', o: '#3a3f44' });
+const SEED = sprite([
+  '....gg....',
+  '...g..g...',
+  '....gg....',
+  '.....g....',
+  '...oooo...',
+  '..obbbbo..',
+  '.obbcbbbo.',
+  '.obbbbcbo.',
+  '..obbbbo..',
+  '...oooo...',
+], { o: '#3b2314', b: '#9a6a3a', c: '#c89a5a', g: '#7ad04a' });
 
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -203,6 +231,9 @@ const sfx = {
   jump() { tone(300, .13, 'square', .05, 260); },
   fruit() { tone(988, .07, 'square', .05); tone(1480, .14, 'square', .05, 0, .06); },
   shovel() { [523, 659, 784].forEach((f, i) => tone(f, .09, 'triangle', .08, 0, i * .07)); },
+  seed() { [587, 880, 1175].forEach((f, i) => tone(f, .08, 'triangle', .07, 0, i * .06)); },
+  plant() { tone(220, .15, 'triangle', .08, 220); },
+  grow() { tone(440 + Math.random() * 200, .06, 'triangle', .04, 120); },
   dig() { tone(140, .12, 'sawtooth', .07, -70); tone(90, .1, 'square', .04, -30, .05); },
   no() { tone(110, .09, 'square', .04); },
   die() { tone(520, .7, 'triangle', .09, -440); },
@@ -283,6 +314,7 @@ document.addEventListener('visibilitychange', () => {
 const KEYS = ['left', 'right', 'up', 'down', 'jump', 'dig'];
 const touchK = {}, kbK = {}, held = {}, pressed = {};
 const pad = document.getElementById('pad');
+const useBtn = pad.querySelector('[data-k=dig]');
 const ptr = new Map();
 function keyAt(x, y) {
   const el = document.elementFromPoint(x, y);
@@ -315,7 +347,8 @@ addEventListener('keyup', e => { if (KB[e.key]) { kbK[KB[e.key]] = false; syncHe
 addEventListener('blur', () => { for (const k of KEYS) kbK[k] = false; ptr.clear(); refreshTouch(); });
 
 // ---------- ステージの中身 ----------
-let stageNo = 0, grid, fruits, shovels, turtles, player, exitPos, digs, lives = 3;
+let stageNo = Math.min(STAGES.length - 1, +(localStorage.getItem('pokkoStage') || 0) || 0);
+let grid, fruits, shovels, seedItems, vines, turtles, player, exitPos, digs, seeds, lives = 3;
 let state = 'title', timer = 0, frameNo = 0, particles = [], toast = '', toastT = 0, startTime = 0, clearTime = 0;
 const tile = (c, r) => (c < 0 || c >= COLS || r < 0 || r >= ROWS) ? '#' : grid[r][c];
 const isSolid = t => t === '#' || t === '%';
@@ -325,10 +358,11 @@ const standable = t => isSolid(t) || isLadder(t);
 function loadStage(i) {
   const m = STAGES[i].map;
   grid = m.map(r => r.split(''));
-  fruits = []; shovels = []; turtles = []; digs = 0;
+  fruits = []; shovels = []; seedItems = []; vines = []; turtles = []; digs = 0; seeds = 0;
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const ch = grid[r][c];
-    if ('P*STE'.includes(ch)) grid[r][c] = '.';
+    if ('P*STEV'.includes(ch)) grid[r][c] = '.';
+    if (ch === 'V') seedItems.push({ c, r, got: false });
     if (ch === 'P') player = { x: c * T + 3, y: r * T + 2, w: 10, h: 14, vx: 0, vy: 0, face: 1, climb: false, onGround: true, anim: 0, digT: 0 };
     if (ch === '*') fruits.push({ c, r, got: false });
     if (ch === 'S') shovels.push({ c, r, got: false });
@@ -410,18 +444,32 @@ function updatePlayer() {
   moveY(p, p.vy);
   if (pressed.dig) tryDig();
 }
+function digTarget() {
+  const p = player;
+  const cc = Math.floor((p.x + p.w / 2) / T), fr = Math.floor((p.y + p.h - 1) / T);
+  if (held.down) return tile(cc, fr + 1) === '%' ? [cc, fr + 1] : null;
+  const fc = cc + p.face;
+  if (tile(fc, fr) === '%') return [fc, fr];
+  if (!isSolid(tile(fc, fr)) && tile(fc, fr + 1) === '%') return [fc, fr + 1];
+  return null;
+}
+function plant() {
+  const p = player;
+  const cc = Math.floor((p.x + p.w / 2) / T), fr = Math.floor((p.y + p.h - 1) / T);
+  if (tile(cc, fr) !== '.') return false;
+  seeds--; p.x = cc * T + 3; p.digT = 10;
+  vines.push({ c: cc, r: fr, t: 1 });
+  sfx.plant(); updateHud();
+  return true;
+}
 function tryDig() {
   const p = player;
   if (!p.onGround) return;
-  const cc = Math.floor((p.x + p.w / 2) / T), fr = Math.floor((p.y + p.h - 1) / T);
-  let tc = -1, tr = -1;
-  if (held.down) { tc = cc; tr = fr + 1; }
-  else {
-    const fc = cc + p.face;
-    if (tile(fc, fr) === '%') { tc = fc; tr = fr; }
-    else if (!isSolid(tile(fc, fr)) && tile(fc, fr + 1) === '%') { tc = fc; tr = fr + 1; }
-  }
-  if (tc < 0 || tile(tc, tr) !== '%') { sfx.no(); return; }
+  const cc = Math.floor((p.x + p.w / 2) / T);
+  const tg = digTarget();
+  if (!tg && !held.down && seeds > 0 && plant()) return;
+  if (!tg) { sfx.no(); return; }
+  const [tc, tr] = tg;
   if (digs <= 0) { sfx.no(); say('スコップがない！'); return; }
   digs--; grid[tr][tc] = '.'; sfx.dig(); p.digT = 10;
   if (held.down) p.x = cc * T + 3;
@@ -458,6 +506,19 @@ function step() {
       if (exitOpen()) { setTimeout(sfx.open, 250); say('大木の門が開いた！'); }
       updateHud();
     }
+    for (const s of seedItems) if (!s.got && overlap(p, tileBox(s.c, s.r, 3))) {
+      s.got = true; seeds++; sfx.seed(); say('種！「植える」で上へつたが伸びる'); updateHud();
+    }
+    for (const v of vines) {
+      if (v.done || --v.t > 0) continue;
+      if (tile(v.c, v.r) === '.') {
+        grid[v.r][v.c] = 'H'; sfx.grow();
+        for (let i = 0; i < 5; i++) particles.push({ x: v.c * T + 8, y: v.r * T + 8, vx: (Math.random() - .5) * 1.6, vy: -Math.random() * 1.2, life: 20, col: '#7ad04a' });
+        v.r--; v.t = 6;
+      } else v.done = true;
+    }
+    const lbl = (!digTarget() && !held.down && seeds > 0) ? '植える' : '掘る';
+    if (useBtn.textContent !== lbl) useBtn.textContent = lbl;
     for (const s of shovels) if (!s.got && overlap(p, tileBox(s.c, s.r, 3))) {
       s.got = true; digs += DIGS_PER_SHOVEL; sfx.shovel(); say('スコップ！ 土を ' + DIGS_PER_SHOVEL + ' 回掘れる'); updateHud();
     }
@@ -502,6 +563,7 @@ function draw() {
     ctx.drawImage(FRUIT.r, f.c * T + 3, f.r * T + 5 + bob);
   }
   for (const s of shovels) if (!s.got) ctx.drawImage(SHOVEL.r, s.c * T + 2, s.r * T + 4);
+  for (const s of seedItems) if (!s.got) ctx.drawImage(SEED.r, s.c * T + 3, s.r * T + 6 + Math.round(Math.sin((frameNo + s.c * 5) / 12)));
   // 石ガメ
   for (const t of turtles) {
     const sp = (t.anim >> 4) % 2 ? TU_B : TU_A;
@@ -533,22 +595,30 @@ function showOverlay() {
   if (state === 'title') ov.innerHTML =
     '<h1>ポッコと苔の古都</h1><p>森にのまれた石の都。<br>見習い植物学者のリス「ポッコ」が<br>光る木の実を集めに来た。</p>' +
     '<p>木の実を全部集めると、大木の門が開く。<br>スコップで土のブロックを掘れる（回数に限りあり）。<br>石ガメの番人にさわるとアウト。</p>' +
-    '<p class="tap">タップしてはじめる</p>';
+    '<p class="tap">タップしてはじめる</p><p>' + STAGES[stageNo].name + '</p>' +
+    (stageNo > 0 ? '<p><button class="ovbtn" data-act="first">第1の間からにする</button></p>' : '');
   else if (state === 'clear') ov.innerHTML =
     '<h1>クリア！</h1><p>' + STAGES[stageNo].name + '</p><p>タイム ' + (clearTime / 60).toFixed(1) + ' 秒</p>' +
-    '<p>つぎの間は、まだ作っているところ。</p><p class="tap">タップでもう一度</p>';
+    (stageNo + 1 < STAGES.length ? '<p class="tap">タップで つぎの間へ</p>'
+      : '<p>ぜんぶの間をクリア！<br>つぎの間は、まだ作っているところ。</p><p class="tap">タップでもう一度</p>');
   else if (state === 'over') ov.innerHTML =
     '<h1>ゲームオーバー</h1><p>石ガメの番人は、まっすぐ歩くだけ。<br>ジャンプで飛び越えられる。</p><p class="tap">タップでもう一度</p>';
 }
 function hideOverlay() { ov.classList.remove('show'); ov.innerHTML = ''; }
-function tapOverlay() {
+function tapOverlay(act) {
   audio();
+  if (state === 'title' && act === 'first') { stageNo = 0; localStorage.setItem('pokkoStage', 0); loadStage(0); showOverlay(); return; }
+  if (state === 'clear' && stageNo + 1 < STAGES.length) { stageNo++; localStorage.setItem('pokkoStage', stageNo); }
   if (state === 'title' || state === 'clear' || state === 'over') {
     lives = 3; loadStage(stageNo); state = 'play'; hideOverlay(); bgmStart();
     say(STAGES[stageNo].name);
   }
 }
-ov.addEventListener('pointerdown', e => { e.preventDefault(); tapOverlay(); });
+ov.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const b = e.target.closest && e.target.closest('[data-act]');
+  tapOverlay(b ? b.dataset.act : undefined);
+});
 function retry() {
   if (state !== 'play') return;
   loadStage(stageNo); say('やり直し');
@@ -557,6 +627,8 @@ document.getElementById('btnRetry').addEventListener('click', () => { audio(); r
 function updateHud() {
   document.getElementById('hFruit').textContent = gotCount() + '/' + fruits.length;
   document.getElementById('hDig').textContent = digs;
+  document.getElementById('hSeed').textContent = seeds;
+  document.getElementById('hSeedBox').style.display = (seeds > 0 || seedItems.length) ? '' : 'none';
   document.getElementById('hLife').textContent = '♥'.repeat(Math.max(0, lives));
 }
 
@@ -576,5 +648,6 @@ requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // テスト用（ブラウザの検証から触る）
-window.__game = { run(n) { for (let i = 0; i < n; i++) step(); draw(); }, get state() { return state; }, get player() { return player; }, get digs() { return digs; }, get bgm() { return { on: bgmOn, playing: !!bgmTimer, step: bgmStep }; }, fruits: () => fruits, turtles: () => turtles, held, pressed, syncHeld, kbK, tile: (c, r) => tile(c, r) };
+window.__game = { run(n) { for (let i = 0; i < n; i++) step(); draw(); }, get state() { return state; }, get player() { return player; }, get digs() { return digs; }, get seeds() { return seeds; }, get stage() { return stageNo; },
+  goStage(n) { stageNo = n; lives = 3; loadStage(n); state = 'play'; hideOverlay(); }, get bgm() { return { on: bgmOn, playing: !!bgmTimer, step: bgmStep }; }, fruits: () => fruits, turtles: () => turtles, held, pressed, syncHeld, kbK, tile: (c, r) => tile(c, r) };
 })();

@@ -166,11 +166,31 @@ const BG = document.createElement('canvas'); BG.width = W; BG.height = H;
 })();
 
 // ---------- 音（その場で作る短い効果音） ----------
-let ac = null;
+let ac = null, silentEl = null;
+// iPhone: 消音スイッチが入っていても鳴るように「再生（playback）」扱いにする
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+function silentWav() {
+  const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer);
+  const s = (o, t) => { for (let i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); };
+  s(0, 'RIFF'); v.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true);
+  v.setUint16(32, 1, true); v.setUint16(34, 8, true); s(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44);
+  let bin = ''; b.forEach(x => bin += String.fromCharCode(x));
+  return 'data:audio/wav;base64,' + btoa(bin);
+}
 function audio() {
   if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } }
-  if (ac && ac.state === 'suspended') ac.resume();
+  if (ac && ac.state !== 'running') ac.resume().catch(() => {});
+  // 音のない短い音を流しっぱなしにすると、iPhone の消音スイッチでも Web の音が鳴る
+  if (!silentEl) {
+    try {
+      silentEl = new Audio(silentWav()); silentEl.loop = true; silentEl.setAttribute('playsinline', '');
+      const pr = silentEl.play(); if (pr) pr.catch(() => { silentEl = null; });
+    } catch (e) { silentEl = null; }
+  }
 }
+// iPhone は「指を離した時」のタップでないと音を許可しないので、そこでも起こす
+['touchend', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, audio, true));
 function tone(f, dur, type = 'square', vol = 0.06, slide = 0, delay = 0) {
   if (!ac) return;
   const t0 = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
@@ -220,6 +240,7 @@ function hat(t, vol) {
   s.connect(f); f.connect(g); g.connect(bgmGain); s.start(t);
 }
 function bgmTick() {
+  if (bgmNext < ac.currentTime) bgmNext = ac.currentTime + 0.05;
   while (bgmNext < ac.currentTime + 0.25) {
     const i = bgmStep % MEL.length, bar = i >> 3, b = i & 7, t = bgmNext;
     const m = MEL[i];
@@ -254,7 +275,8 @@ btnBgm.addEventListener('click', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (!ac) return;
-  if (document.hidden) ac.suspend(); else ac.resume();
+  if (document.hidden) { ac.suspend(); if (silentEl) silentEl.pause(); }
+  else { ac.resume(); if (silentEl) silentEl.play().catch(() => {}); }
 });
 
 // ---------- 入力（画面のボタンとキーボード） ----------

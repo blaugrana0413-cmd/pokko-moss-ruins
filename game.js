@@ -5,6 +5,58 @@ const T = 16, COLS = 15, ROWS = 13, W = COLS * T, H = ROWS * T;
 const G = 0.25, MAXF = 4, SPEED = 1.2, JUMP = 3.0, CLIMB = 1.0;
 const DIGS_PER_SHOVEL = 3;
 
+const I18N = {
+  ja: {
+    title: 'ポッコと苔の古都',
+    stages: ['第1の間　苔の回廊', '第2の間　つたの縦穴'],
+    fruit: '木の実', dig: 'スコップ', seed: '種',
+    btnDig: '掘る', btnPlant: '植える', btnJump: 'ジャンプ', btnRetry: 'やり直し', btnLang: 'EN',
+    noShovel: 'スコップがない！',
+    gateOpen: '大木の門が開いた！',
+    gotSeed: '種！「植える」で上へつたが伸びる',
+    gotShovel: n => 'スコップ！ 土を ' + n + ' 回掘れる',
+    retryMsg: 'やり直し',
+    titleHtml: (stName, hasProg) =>
+      '<h1>ポッコと苔の古都</h1><p>森にのまれた石の都。<br>見習い植物学者のリス「ポッコ」が<br>光る木の実を集めに来た。</p>' +
+      '<p>木の実を全部集めると、大木の門が開く。<br>スコップで土のブロックを掘れる（回数に限りあり）。<br>石ガメの番人にさわるとアウト。</p>' +
+      '<p class="tap">タップしてはじめる</p><p>' + stName + '</p>' +
+      (hasProg ? '<p><button class="ovbtn" data-act="first">第1の間からにする</button></p>' : ''),
+    clearHtml: (stName, sec, hasNext) =>
+      '<h1>クリア！</h1><p>' + stName + '</p><p>タイム ' + sec + ' 秒</p>' +
+      (hasNext ? '<p class="tap">タップで つぎの間へ</p>'
+        : '<p>ぜんぶの間をクリア！<br>つぎの間は、まだ作っているところ。</p><p class="tap">タップでもう一度</p>'),
+    overHtml: () =>
+      '<h1>ゲームオーバー</h1><p>石ガメの番人は、まっすぐ歩くだけ。<br>ジャンプで飛び越えられる。</p><p class="tap">タップでもう一度</p>',
+  },
+  en: {
+    title: 'Pokko & the Moss Ruins',
+    stages: ['Stage 1: Moss Corridor', 'Stage 2: Vine Shaft'],
+    fruit: 'Fruits', dig: 'Shovel', seed: 'Seed',
+    btnDig: 'Dig', btnPlant: 'Plant', btnJump: 'Jump', btnRetry: 'Retry', btnLang: 'JP',
+    noShovel: 'No shovel left!',
+    gateOpen: 'The Great Tree Gate opened!',
+    gotSeed: 'Seed! Press Plant to grow a vine up',
+    gotShovel: n => 'Shovel! Dig earth ' + n + ' times',
+    retryMsg: 'Retry',
+    titleHtml: (stName, hasProg) =>
+      '<h1>Pokko &amp; the Moss Ruins</h1><p>An ancient stone city swallowed by moss.<br>Help Pokko the botanist squirrel<br>gather every glowing fruit.</p>' +
+      '<p>Collect all fruits to open the Great Gate.<br>Use shovels to dig earth (limited uses).<br>Avoid the stone turtle guardians!</p>' +
+      '<p class="tap">Tap or Press Z / Enter to Start</p><p>' + stName + '</p>' +
+      (hasProg ? '<p><button class="ovbtn" data-act="first">Start from Stage 1</button></p>' : ''),
+    clearHtml: (stName, sec, hasNext) =>
+      '<h1>Stage Clear!</h1><p>' + stName + '</p><p>Time: ' + sec + 's</p>' +
+      (hasNext ? '<p class="tap">Tap or Press Z for Next Stage</p>'
+        : '<p>All stages cleared!<br>More stages are in the works.</p><p class="tap">Tap to Play Again</p>'),
+    overHtml: () =>
+      '<h1>Game Over</h1><p>Stone turtles only walk straight.<br>Time your jump to leap over them!</p><p class="tap">Tap or Press Z to Retry</p>',
+  }
+};
+const qLang = new URLSearchParams(location.search).get('lang');
+let lang = (qLang === 'en' || qLang === 'ja') ? qLang
+  : (localStorage.getItem('pokkoLang') || (location.hostname.includes('itch') || !(navigator.language || '').toLowerCase().startsWith('ja') ? 'en' : 'ja'));
+const L = () => I18N[lang];
+const stageName = i => L().stages[i] || STAGES[i].name;
+
 // 記号: # 石（掘れない） % 土（掘れる） H つたのはしご * 光る木の実 S スコップ
 //       P ポッコ（はじめの位置） T 石ガメの番人 E 出口（大木の根の門）
 const STAGES = [
@@ -315,6 +367,7 @@ const KEYS = ['left', 'right', 'up', 'down', 'jump', 'dig'];
 const touchK = {}, kbK = {}, held = {}, pressed = {};
 const pad = document.getElementById('pad');
 const useBtn = pad.querySelector('[data-k=dig]');
+const jumpBtn = pad.querySelector('[data-k=jump]');
 const ptr = new Map();
 function keyAt(x, y) {
   const el = document.elementFromPoint(x, y);
@@ -470,7 +523,7 @@ function tryDig() {
   if (!tg && !held.down && seeds > 0 && plant()) return;
   if (!tg) { sfx.no(); return; }
   const [tc, tr] = tg;
-  if (digs <= 0) { sfx.no(); say('スコップがない！'); return; }
+  if (digs <= 0) { sfx.no(); say(L().noShovel); return; }
   digs--; grid[tr][tc] = '.'; sfx.dig(); p.digT = 10;
   if (held.down) p.x = cc * T + 3;
   for (let i = 0; i < 14; i++) particles.push({ x: tc * T + 8, y: tr * T + 8, vx: (Math.random() - .5) * 2.4, vy: -Math.random() * 2.2, life: 30 + Math.random() * 20, col: Math.random() < .5 ? '#8a5a32' : '#4e301a' });
@@ -503,11 +556,11 @@ function step() {
     for (const f of fruits) if (!f.got && overlap(p, tileBox(f.c, f.r, 3))) {
       f.got = true; sfx.fruit();
       for (let i = 0; i < 10; i++) particles.push({ x: f.c * T + 8, y: f.r * T + 8, vx: (Math.random() - .5) * 2, vy: -Math.random() * 2, life: 25, col: '#ffd447' });
-      if (exitOpen()) { setTimeout(sfx.open, 250); say('大木の門が開いた！'); }
+      if (exitOpen()) { setTimeout(sfx.open, 250); say(L().gateOpen); }
       updateHud();
     }
     for (const s of seedItems) if (!s.got && overlap(p, tileBox(s.c, s.r, 3))) {
-      s.got = true; seeds++; sfx.seed(); say('種！「植える」で上へつたが伸びる'); updateHud();
+      s.got = true; seeds++; sfx.seed(); say(L().gotSeed); updateHud();
     }
     for (const v of vines) {
       if (v.done || --v.t > 0) continue;
@@ -517,10 +570,10 @@ function step() {
         v.r--; v.t = 6;
       } else v.done = true;
     }
-    const lbl = (!digTarget() && !held.down && seeds > 0) ? '植える' : '掘る';
+    const lbl = (!digTarget() && !held.down && seeds > 0) ? L().btnPlant : L().btnDig;
     if (useBtn.textContent !== lbl) useBtn.textContent = lbl;
     for (const s of shovels) if (!s.got && overlap(p, tileBox(s.c, s.r, 3))) {
-      s.got = true; digs += DIGS_PER_SHOVEL; sfx.shovel(); say('スコップ！ 土を ' + DIGS_PER_SHOVEL + ' 回掘れる'); updateHud();
+      s.got = true; digs += DIGS_PER_SHOVEL; sfx.shovel(); say(L().gotShovel(DIGS_PER_SHOVEL)); updateHud();
     }
     for (const t of turtles) if (overlap(p, t, 2)) { state = 'dead'; timer = 80; sfx.die(); break; }
     if (state === 'play' && exitOpen() && overlap(p, tileBox(exitPos.c, exitPos.r, 4))) {
@@ -592,17 +645,9 @@ function draw() {
 const ov = document.getElementById('overlay');
 function showOverlay() {
   ov.classList.add('show');
-  if (state === 'title') ov.innerHTML =
-    '<h1>ポッコと苔の古都</h1><p>森にのまれた石の都。<br>見習い植物学者のリス「ポッコ」が<br>光る木の実を集めに来た。</p>' +
-    '<p>木の実を全部集めると、大木の門が開く。<br>スコップで土のブロックを掘れる（回数に限りあり）。<br>石ガメの番人にさわるとアウト。</p>' +
-    '<p class="tap">タップしてはじめる</p><p>' + STAGES[stageNo].name + '</p>' +
-    (stageNo > 0 ? '<p><button class="ovbtn" data-act="first">第1の間からにする</button></p>' : '');
-  else if (state === 'clear') ov.innerHTML =
-    '<h1>クリア！</h1><p>' + STAGES[stageNo].name + '</p><p>タイム ' + (clearTime / 60).toFixed(1) + ' 秒</p>' +
-    (stageNo + 1 < STAGES.length ? '<p class="tap">タップで つぎの間へ</p>'
-      : '<p>ぜんぶの間をクリア！<br>つぎの間は、まだ作っているところ。</p><p class="tap">タップでもう一度</p>');
-  else if (state === 'over') ov.innerHTML =
-    '<h1>ゲームオーバー</h1><p>石ガメの番人は、まっすぐ歩くだけ。<br>ジャンプで飛び越えられる。</p><p class="tap">タップでもう一度</p>';
+  if (state === 'title') ov.innerHTML = L().titleHtml(stageName(stageNo), stageNo > 0);
+  else if (state === 'clear') ov.innerHTML = L().clearHtml(stageName(stageNo), (clearTime / 60).toFixed(1), stageNo + 1 < STAGES.length);
+  else if (state === 'over') ov.innerHTML = L().overHtml();
 }
 function hideOverlay() { ov.classList.remove('show'); ov.innerHTML = ''; }
 function tapOverlay(act) {
@@ -611,7 +656,7 @@ function tapOverlay(act) {
   if (state === 'clear' && stageNo + 1 < STAGES.length) { stageNo++; localStorage.setItem('pokkoStage', stageNo); }
   if (state === 'title' || state === 'clear' || state === 'over') {
     lives = 3; loadStage(stageNo); state = 'play'; hideOverlay(); bgmStart();
-    say(STAGES[stageNo].name);
+    say(stageName(stageNo));
   }
 }
 ov.addEventListener('pointerdown', e => {
@@ -621,9 +666,28 @@ ov.addEventListener('pointerdown', e => {
 });
 function retry() {
   if (state !== 'play') return;
-  loadStage(stageNo); say('やり直し');
+  loadStage(stageNo); say(L().retryMsg);
 }
 document.getElementById('btnRetry').addEventListener('click', () => { audio(); retry(); });
+function applyLang() {
+  const t = L();
+  document.documentElement.lang = lang;
+  document.title = t.title;
+  document.getElementById('lblFruit').textContent = t.fruit;
+  document.getElementById('lblDig').textContent = t.dig;
+  document.getElementById('lblSeed').textContent = t.seed;
+  document.getElementById('btnRetry').textContent = t.btnRetry;
+  document.getElementById('btnLang').textContent = t.btnLang;
+  jumpBtn.textContent = t.btnJump;
+  useBtn.textContent = (!digTarget() && !held.down && seeds > 0) ? t.btnPlant : t.btnDig;
+  if (ov.classList.contains('show')) showOverlay();
+}
+document.getElementById('btnLang').addEventListener('click', () => {
+  audio();
+  lang = lang === 'ja' ? 'en' : 'ja';
+  localStorage.setItem('pokkoLang', lang);
+  applyLang();
+});
 function updateHud() {
   document.getElementById('hFruit').textContent = gotCount() + '/' + fruits.length;
   document.getElementById('hDig').textContent = digs;
@@ -634,6 +698,7 @@ function updateHud() {
 
 // ---------- はじめ ----------
 loadStage(0);
+applyLang();
 showOverlay();
 showBgmBtn();
 fit(); setTimeout(fit, 100);
